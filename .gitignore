@@ -1,0 +1,22 @@
+# --- Secrets: NEVER commit ---
+.env
+
+# --- blocks any variant too, like .env.prod.
+.env.*
+
+# --- the ! means "except this one
+!.env.example
+
+# --- Python virtual environment ---
+.venv/
+
+# --- Python caches / build output ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# --- Editors / OS ---
+.vscode/
+Thumbs.db
