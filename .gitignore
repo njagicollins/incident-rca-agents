@@ -20,3 +20,7 @@ __pycache__/
 # --- Editors / OS ---
 .vscode/
 Thumbs.db
+
+
+# --- Generated synthetic data (rebuild with: python -m rca_agents.synthetic) ---
+data/*.json
