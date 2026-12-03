@@ -9,10 +9,10 @@ import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from rca_agents.data_loader import DATA_DIR
 from rca_agents.models import Incident, LogEntry, LogLevel, Severity
 
 DAY_START = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
-DATA_DIR = Path("data")
 
 # Each storyline = ONE hidden root cause behind MANY incidents.
 STORYLINES = {
