@@ -140,9 +140,65 @@ Each entry: **Choice** · **Job it does** · **Why this one** · **Alternatives*
   - **PlantUML**: more diagram types, but needs a renderer.
   - **Excalidraw**: a hand-drawn whiteboard style, good for brainstorming.
 
-### D17. Mock external systems with synthetic data only *(design choice; planned, Phases 2–3)*
+### D17. Mock external systems with synthetic data only *(design choice; data in Phase 2, servers in Phase 3)*
 - **Job:** stands in for ServiceNow, Splunk and Rally.
 - **Why:** no real accounts are needed, the scenarios are repeatable, and **no employer or client data ever enters the repo**.
 - **Alternatives:**
   - **Vendor sandbox/developer instances** (e.g. a ServiceNow Personal Developer Instance): more realistic, but they need accounts and setup.
   - **Recorded real API responses**: realistic shapes, but risk leaking real data.
+
+### D18. Timezone-aware datetimes everywhere (Pydantic `AwareDatetime`, stored as UTC) *(Phase 2)*
+- **Job:** makes every timestamp say *which clock* it was read from.
+- **Why:** root-cause analysis matches incidents to logs **by time**. If one system writes `09:00` local time and another
+  `09:00` UTC, they look equal but are hours apart, and the wrong log lines get blamed. Rejecting timezone-less times at the
+  border makes that whole class of bug impossible.
+- **Alternatives:**
+  - **Plain `datetime`, with a convention to "always use UTC"**: works until someone forgets. Nothing enforces it.
+  - **Unix epoch integers**: unambiguous, but unreadable in logs and JSON.
+  - **pendulum / arrow libraries**: friendlier time handling, but an extra dependency for what Pydantic already enforces.
+
+### D19. Every probable cause must cite evidence *(design choice, Phase 2)*
+- **Job:** `ProbableCause.evidence` must have at least one item, and `RCAReport` causes must be ranked by confidence.
+- **Why:** an anti-hallucination guard written into the data model itself. The LLM can't return "it's probably the
+  database" without pointing to log lines, which is what makes the answer reviewable and trustworthy enough for a human to approve.
+- **Alternatives:**
+  - **Free-text RCA summary**: easier to produce, impossible to verify automatically.
+  - **Checking evidence in a later step** (a separate validator agent): more flexible, but bad output gets further before it's caught.
+    It can be added *on top of* this rule later, e.g. checking that the quoted lines really exist in `LogEvidence`.
+
+### D20. Seeded synthetic data generator + answer key; generated files not committed *(Phase 2)*
+- **Job:** `synthetic.py` creates a reproducible fake day of incidents and logs with planted root causes, plus `ground_truth.json`.
+- **Why:**
+  - **Seeded randomness** (`random.Random(42)`) gives the same data on every machine and in CI, so tests are stable.
+  - **Planted storylines + an answer key** let us *measure* grouping and RCA accuracy instead of eyeballing it.
+  - **Commit the recipe, not the cake:** the JSON is regenerated on demand and gitignored. That keeps one source of truth
+    (nobody hand-edits data so it drifts from the script) and keeps the history clean. A test asserting "same seed gives
+    identical data" guards reproducibility instead of a frozen copy.
+- **Alternatives:**
+  - **Hand-written JSON fixtures**: simple and readable, but tedious to scale to 100+ incidents and easy to make inconsistent
+    (incident times not matching log times).
+  - **Faker / Mimesis libraries**: great for realistic names and addresses, but they don't create *causally linked* incidents and logs.
+    We'd still need the storyline logic.
+  - **Committing the generated JSON**: browsable on GitHub with no setup, and protects against the generator changing output.
+    Reasonable for small, stable fixtures.
+  - **Anonymised production data**: most realistic, but needs approval and carries a real leak risk. Never for this repo.
+
+### D21. Validate data again when loading it (Pydantic `TypeAdapter`) *(Phase 2)*
+- **Job:** `data_loader.py` parses the JSON files **and** checks every record against the models in one step.
+- **Why:** never trust data that crosses a border (file, network, API) without checking it at the door. Files can be
+  edited, merged badly or be stale. `TypeAdapter(list[Incident])` validates a whole list straight from JSON text, is built
+  once and reused, and reports the exact bad record.
+- **Alternatives:**
+  - **`json.load` + `Incident(**d)` in a loop**: works, but slower and more code.
+  - **JSON Schema validation (`jsonschema`)**: language-neutral. Useful if non-Python services share the files.
+  - **Trust the file because our generator wrote it**: fine until the first hand edit.
+
+### D22. Paths anchored to the code's location (`Path(__file__).resolve().parents[2]`) *(Phase 2)*
+- **Job:** decides where `data/` is, no matter which folder a command runs from.
+- **Why:** `Path("data")` is relative to the *current directory*, so running a command from `docs/` would read or write
+  `docs/data/`. Anchoring to the source file makes it location-proof. Defining `DATA_DIR` once, and importing it in both the
+  writer and the reader, means they can never disagree.
+- **Alternatives:**
+  - **A `DATA_DIR` setting in `.env`/`config.py`**: best when the data lives outside the repo, e.g. a mounted volume in Docker.
+    We may move to this in Phase 8.
+  - **`importlib.resources`**: the standard way to ship data files *inside* an installed package. Overkill for generated dev data.
